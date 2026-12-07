@@ -673,6 +673,8 @@ details summary {
 }
 .simulation-counts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr)); }
 .daily-mode .multiple-mode { display: none; }
+.ranked-only, .adherence-mode .multiple-mode { display: none; }
+.adherence-mode .ranked-only { display: grid; }
 label { display: grid; gap: .4rem; color: var(--muted); font-size: .85rem; font-weight: 720; }
 input, select {
   width: 100%;
@@ -829,3 +831,39 @@ input, select {
   background: var(--muted-surface);
 }
 #reportHitDialog form { margin-top: 0; }
+
+.adherence-score { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-top: .65rem; }
+.core-identity { margin-top: .35rem; color: #e5daf4; font-size: .86rem; }
+.adherence-score small { color: #e5daf4; }
+.adherence-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .25rem .58rem;
+  border-radius: 999px;
+  color: var(--accent-dark);
+  background: var(--muted-surface);
+  font-size: .83rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.ticket .adherence-badge { background: #eee2ff; color: #3f2377; }
+.table-scroll { max-width: 100%; overflow-x: auto; }
+.adherence-criteria td:last-child { white-space: nowrap; }
+.adherence-repeat { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.8rem), 1fr)); max-width: none; }
+.adherence-repeat dd { overflow-wrap: anywhere; }
+.intelligence-overview .helper:empty, #studyStatus:empty, #studyResults:empty { display: none; }
+.last-result-numbers { font-size: .92rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.text-action { color: var(--accent-dark); font-size: .85rem; font-weight: 750; }
+.portfolio-coverage { grid-column: 1 / -1; }
+.adherence-universe, .diagnostics-window { margin-top: .65rem; }
+.diagnostics-window { max-width: 20rem; }
+.criterion-match { color: #17654a; font-weight: 850; }
+.study-actions { margin-top: 0; }
+.study-results { margin-top: 1rem; }
+.study-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .45rem; margin: .55rem 0; }
+.study-metrics div { min-width: 0; padding: .45rem; border-radius: 7px; background: var(--page); }
+.study-metrics dt, .recommendation-list small { color: var(--muted); font-size: .76rem; }
+.study-metrics dd { margin: 0; font-weight: 760; overflow-wrap: anywhere; }
+.recommendation-list { display: grid; gap: .45rem; padding: 0; margin: .65rem 0 0; list-style: none; }
+.recommendation-list li { padding: .65rem; border: 1px solid var(--line); border-radius: 9px; }
+.recommendation-list small { display: block; }

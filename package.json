@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node --test --test-isolation=none scripts/test-*.mjs",
     "update": "node scripts/update-results.mjs",
     "sync": "node scripts/update-and-push.mjs",
     "force": "node scripts/update-and-push.mjs",
@@ -12,6 +13,7 @@
     "mobile": "node scripts/start.mjs --host=0.0.0.0 --port=8001"
   },
   "dependencies": {
+    "read-excel-file": "9.3.24",
     "web-push": "3.6.7"
   }
 }

@@ -75,7 +75,9 @@ Depois de subir para um repositorio no GitHub:
 3. Em `Build and deployment`, selecione `GitHub Actions`.
 4. O workflow `Publicar sistema` vai publicar o site.
 
-O workflow tenta atualizar a base duas vezes por hora. Com o histórico salvo, ele consulta primeiro a Caixa para preencher os concursos que faltam. O Lotorama fornece a base inicial e serve de alternativa quando a Caixa está indisponível. Se a consulta falhar, o site continua com o último histórico salvo.
+O workflow tenta atualizar a base duas vezes por hora, com prioridade para a Caixa. O Lotorama serve de alternativa quando a Caixa está indisponível. Se a consulta falhar, o site continua com o último histórico salvo.
+
+O arquivo oficial de resultados da Caixa fornece o histórico e os rateios em uma consulta, complementada pela API no concurso mais recente. A sincronização valida dezenas, datas, duplicatas e lacunas. O workflow também registra automaticamente o Jogo do Dia em `data/recommendations.json`, usando somente dados públicos. O Diário, os prêmios informados e a banca permanecem no aparelho.
 
 ### Avisos de sorteio
 
@@ -91,33 +93,28 @@ scripts\sync-github.bat
 
 Ele executa `npm run sync`, que baixa os resultados pelo seu computador, cria commit se a base mudou e envia para o GitHub.
 
-## O que o sistema analisa
+## Núcleo Estatístico — C
 
-- Frequencia historica dos numeros 01 a 25.
-- Atraso atual de cada numero.
-- Frequencia recente, configuravel por janela de concursos.
-- Pares de numeros que mais aparecem juntos.
-- Distribuicao por linhas, colunas, pares/impares, baixos/altos e soma.
-- Geracao de jogos ranqueados por uma heuristica estatistica.
-- Backtest simples, comparando jogos sugeridos contra sorteios passados.
-- Modo `1 jogo do dia`, com uma recomendação de 15 dezenas e nota mínima de 65/100. Compara as janelas de 30 e 120 concursos com o histórico completo, ajusta a coocorrência de pares e usa os últimos 12 jogos registrados para variar as dezenas.
-- Simulação do jogo do dia em até 120 concursos, usando apenas dados anteriores a cada sorteio e comparando os acertos com as probabilidades exatas de uma combinação aleatória.
-- Calculadora de 15 acertos para combinações distintas por concurso, com custo simulado e chance acumulada em sorteios independentes.
-- Avaliação da probabilidade atribuída ao resultado completo. O modelo de frequências só orienta a recomendação quando a razão de verossimilhanças contra a distribuição uniforme atinge 20 nos sorteios acompanhados a partir do concurso 3836. A simulação histórica é informativa e fica fora dessa decisão.
-- Modo `Diversificar jogos`, reduzindo repeticao entre apostas.
-- Modo `Base 20 amarrada`, criando jogos dentro de uma base forte de 20 dezenas.
-- Filtro anti-jogo-fraco para soma, paridade, altos/baixos, sequencias e concentracao.
+1. A geração usa 15 dezenas distintas de 01 a 25 e exige soma de 190 a 200. São 769.292 combinações válidas em 3.268.760, ou 23,5347% do universo. A soma recebe pontos pela frequência combinatória exata, com 195 no centro.
+2. O score usa repetição do último concurso (20 pts), soma (15), paridade (15), primos (10), frequência geral e do grupo C (10), moldura (10), Fibonacci (5), múltiplos de três (5), sequência consecutiva (5) e linhas e colunas (5). O ajuste por coocorrência reduz a contribuição sobreposta de padrões correlacionados. Em caso de empate, a semente deriva do número do concurso.
+3. O Jogo do Dia e os conjuntos de 3, 5, 10, 20 ou 50 jogos classificam o universo C em um Worker. O motor diversifica uma lista das melhores combinações e calcula a união exata dos resultados cobertos por faixa de prêmio. Use `Registrar jogo` após fazer sua aposta.
+4. Os registros originais do Jogo do Dia são preservados. O app usa a data publicada pela Caixa e o limite regular de Brasília para gerar o registro antecipado (20h e 10h aos domingos). Alterações excepcionais de horário não constam no campo de data da API. Na ausência da data ou após o limite, uma nova sugestão aparece como prévia.
+
+### Estudos e critérios
+
+- Compare a base geral e o grupo C para frequência, duplas, trios, repetição em relação ao concurso imediatamente anterior, distribuições, coocorrência e correlação. As janelas de 10, 25, 50, 100, 200 e 500 usam os últimos concursos oficiais de cada tamanho.
+- O teste cronológico separa treino, validação e teste fora da amostra. Cada concurso avaliado usa só dados anteriores e 128 candidatas da faixa por padrão. As referências aleatórias ampla e C usam 16 sementes e o mesmo número de jogos e custo. A avaliação geral inclui concursos fora da faixa. Os resultados da faixa também aparecem separadamente.
+- A validação pode selecionar pesos para o estudo. O app usa os pesos de partida na geração. Os estudos ficam salvos no aparelho, com versão e período, e exibem intervalos de incerteza e retorno a partir das tarifas históricas e do rateio disponível.
+- Execute `npm ci` e `npm test` para validar contagem combinatória, seleção, cobertura, ordem cronológica, preservação da sugestão e importação oficial. `node scripts/update-recommendation.mjs` registra a sugestão na base de recomendações quando a próxima data está disponível.
+
+### Conferência e Diário
+
 - Diário local de jogos, com registro manual, conferência automática de acertos e exportação e importação de backup JSON.
 - Aba `Conferir` com resultado e simulação em seções separadas. Em `Resultado`, abra `Perfil e volante` para ver paridade, soma, dezenas de 01 a 13 e repetição do sorteio anterior.
 - Simulação de combinações de 15 dezenas no histórico completo ou nos concursos registrados no Diário, com contagem por faixa de 11 a 15 acertos.
 - Aba `Relatório` com filtros por semana, mês e ano e seções de resumo, banca, gráficos e jogos. Usa o rateio da Caixa nos jogos premiados e permite registrar o valor efetivamente pago e recebido.
-
-## Estrategia recomendada
-
-Para acompanhar uma aposta simples por concurso, use `1 jogo do dia` e registre o jogo somente depois de fazê-lo. Se as dezenas jogadas forem diferentes, use o registro manual do diário.
-
-Quando jogar mais de um jogo, use `Diversificar jogos` ou `Base 20 amarrada`, porque o sistema tenta evitar combinacoes muito parecidas entre si.
+- A calculadora de 15 acertos estima cobertura e chance acumulada de combinações distintas. O registro manual e o simulador aceitam dezenas fora da faixa C para conferir jogos reais e anteriores.
 
 ## Aviso importante
 
-Lotofacil e um jogo aleatorio. Analise historica pode ajudar a organizar escolhas e reduzir apostas muito desequilibradas, mas nao aumenta a probabilidade matematica de uma combinacao especifica ser sorteada nem garante premio.
+O score mede aderência aos critérios. Em um sorteio justo, qualquer aposta simples tem uma chance em 3.268.760 de acertar as 15 dezenas. A faixa de soma tem intervalo esperado de 4,25 sorteios, com variação entre ocorrências.

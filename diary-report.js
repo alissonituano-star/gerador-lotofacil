@@ -131,7 +131,7 @@ function reportRow(entry, date, draw, officialPayouts) {
     row.prizeCents = 0;
     row.prizeSource = "none";
   } else if (points !== null) {
-    row.prizeCents = officialPrize(picks.size, points, officialPayouts.get(entry.targetContest));
+    row.prizeCents = officialPrize(picks.size, points, officialPayouts.get(entry.targetContest) ?? draw?.payouts);
     row.prizeSource = row.prizeCents === null ? "unavailable" : "official";
   }
   return row;

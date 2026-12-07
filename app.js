@@ -1,13 +1,15 @@
-import { auditDailyForecast, createDailyGame, FORECAST_START_CONTEST, testDailyGame } from "./daily-model.js?v=18";
-import { decodeDiary, diaryEntryKey, encodeDiary, gameKey, getPlayedGames, mergeDiary, setPlayedGames, syncNotificationDiary, validNumbers } from "./diary.js?v=20";
+import { auditDailyForecast, FORECAST_START_CONTEST, testDailyGame } from "./daily-model.js?v=18";
+import { decodeDiary, diaryEntryKey, encodeDiary, gameKey, getPlayedGames, mergeDiary, setPlayedGames, syncNotificationDiary, validNumbers } from "./diary.js?v=22";
 import { buildRatingProfile, MIN_DAILY_RATING, rateGame, RATING_LEVELS, RATING_WINDOW } from "./game-rating.js?v=15";
 import { combinationCount, coverageForBudget, DRAW_SIZE, POSSIBLE_GAMES, SIMPLE_GAME_CENTS } from "./lottery-math.js?v=13";
 import { compareContest } from "./contest-comparison.js?v=14";
 import { simulateHistoricalGame } from "./contest-simulation.js?v=15";
-import { createDiaryReport } from "./report-screen.js?v=21";
+import { createDiaryReport } from "./report-screen.js?v=22";
 import { copyNumbersButton, copyText, installFieldActions } from "./field-actions.js?v=17";
-import { fetchCaixaDraws, mergeCaixaDraws } from "./caixa-results.js?v=19";
+import { fetchCaixaDraws, mergeCaixaDraws } from "./caixa-results.js?v=22";
 import { installPushSettings } from "./push-settings.js?v=20";
+import { createAdherenceUI, renderAdherenceCoverage, renderAdherenceCriteria } from "./adherence-ui.js?v=22";
+import { historicalBetCostCents } from "./historical-finance.js?v=22";
 
 const NUMBERS = Array.from({ length: 25 }, (_, index) => index + 1);
 const DATA_REFRESH_INTERVAL = 60_000;
@@ -19,6 +21,7 @@ const state = {
   analysis: null,
   games: [],
   daily: null,
+  adherence: null,
   benchmarkBase: null,
   forecastAuditBase: null,
   historyLimit: 12,
@@ -34,6 +37,7 @@ const screens = [...document.querySelectorAll("[data-screen]")];
 const tabs = [...document.querySelectorAll("[data-tab]")];
 const ratingProfiles = new Map();
 const selectView = new Map();
+let generationRun;
 
 function setupScreenViews() {
   for (const switcher of document.querySelectorAll("[data-view-switcher]")) {
@@ -83,7 +87,7 @@ function renderScreen(focusHeading = false) {
   const screenChanged = screen.hidden;
   for (const item of screens) item.hidden = item !== screen;
   for (const tab of tabs) {
-    if (tab.dataset.tab === screen.id) tab.setAttribute("aria-current", "page");
+    if (tab.dataset.tab === (screen.id === "estudos" ? "jogo" : screen.id)) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
   if (screen.id === "concursos") {
@@ -94,6 +98,7 @@ function renderScreen(focusHeading = false) {
     if (focusHeading && !screenChanged) window.scrollTo(0, 0);
   }
   refreshDiaryReport();
+  if (screen.id === "estudos") void intelligence.refreshDashboard();
   if (focusHeading && screenChanged) {
     window.scrollTo(0, 0);
     screen.querySelector("h1").focus({ preventScroll: true });
@@ -359,131 +364,103 @@ function pickNumbers(pool, size) {
   return [...chosen].sort((a, b) => a - b);
 }
 
-function generateGames() {
+function generateGames({ requestNew = false } = {}) {
   if (!state.analysis) return;
-  const mode = $("#generationMode").value;
-  const analysis = state.analysis;
-  const diary = getPlayedGames();
-  state.daily = mode === "daily" ? createDailyGame(analysis.sorted, diary) : null;
+  const mode = $("#generationMode").value === "ranked" ? "ranked" : "daily";
+  void generateAdherence(mode, requestNew && mode === "ranked");
+}
 
-  if (state.daily) {
-    state.games = state.daily.numbers.length ? [{ numbers: state.daily.numbers }] : [];
-    finishGeneration();
-    return;
-  }
-
-  const count = Number($("#gameCount").value);
-  const size = Number($("#gameSize").value);
-  const strategy = $("#strategy").value;
-  const playedKeys = new Set(diary.map((entry) => gameKey(entry.numbers)));
-  const seen = new Set();
-  const candidates = [];
-
-  if (mode === "closure20") {
-    state.games = generateClosureGames(count, strategy, playedKeys);
-    finishGeneration();
-    return;
-  }
-
-  for (let attempt = 0; attempt < count * 160; attempt += 1) {
-    const numbers = pickNumbers(analysis.pool, size);
-    const key = gameKey(numbers);
-    if (!seen.has(key) && !playedKeys.has(key) && isStrongEnough(numbers, analysis)) {
-      seen.add(key);
-      candidates.push({ numbers, score: scoreGame(numbers, analysis, strategy, 0) });
-    }
-  }
-
-  for (let attempt = 0; candidates.length < count && attempt < count * 120; attempt += 1) {
-    const numbers = pickNumbers(analysis.pool, size);
-    const key = gameKey(numbers);
-    if (!seen.has(key) && !playedKeys.has(key)) {
-      seen.add(key);
-      candidates.push({ numbers, score: scoreGame(numbers, analysis, strategy) });
-    }
-  }
-
-  state.games = candidates
-    .sort((a, b) => b.score - a.score)
-    .slice(0, count)
-    .map((game, index) => ({ ...game, index: index + 1 }));
-
+function adoptAdherence(mode, key, outcome) {
+  const contest = nextContest();
+  state.adherence = { key, ...outcome };
+  state.games = (outcome.result?.games ?? []).map((game, index) => ({ ...game, index: index + 1 }));
+  const first = state.games[0];
+  const registered = first && getPlayedGames().some((entry) =>
+    entry.targetContest === contest && gameKey(entry.numbers) === gameKey(first.numbers));
+  state.daily = mode === "daily" ? { contest, registered } : null;
   finishGeneration();
 }
 
-function generateClosureGames(count, strategy, playedKeys) {
-  const base = state.analysis.ranking.slice(0, 20).map((item) => item.number).sort((a, b) => a - b);
-  const removable = [...base].sort((a, b) => {
-    const scoreA = state.analysis.ranking.find((item) => item.number === a)?.score || 0;
-    const scoreB = state.analysis.ranking.find((item) => item.number === b)?.score || 0;
-    return scoreA - scoreB;
-  });
-  const games = [];
-  const seen = new Set();
-
-  for (let attempt = 0; attempt < count * 120 && games.length < count; attempt += 1) {
-    const offset = attempt % removable.length;
-    const shuffled = [...removable.slice(offset), ...removable.slice(0, offset)];
-    const remove = new Set(shuffled.filter((_, index) => index % count === games.length % Math.max(count, 1)).slice(0, 5));
-    while (remove.size < 5) remove.add(shuffled[Math.floor(Math.random() * shuffled.length)]);
-    const numbers = base.filter((number) => !remove.has(number)).sort((a, b) => a - b);
-    const key = gameKey(numbers);
-    if (!seen.has(key) && !playedKeys.has(key) && isStrongEnough(numbers, state.analysis)) {
-      seen.add(key);
-      games.push({ numbers, score: scoreGame(numbers, state.analysis, strategy, 0), base });
+async function generateAdherence(mode, requestNew) {
+  const contest = nextContest();
+  const count = mode === "daily" ? 1 : Number($("#adherenceCount").value);
+  const key = `${contest}:${mode}:${count}`;
+  if (generationRun?.key === key) return;
+  if (!requestNew && state.adherence?.key === key && state.adherence.result
+      && !(state.adherence.notSaved === "agenda" && state.data.next_draw?.contest === contest)) {
+    adoptAdherence(mode, key, state.adherence);
+    return;
+  }
+  if (generationRun) intelligence.cancelRank();
+  const run = { key };
+  generationRun = run;
+  state.adherence = null;
+  state.games = [];
+  state.daily = mode === "daily" ? { contest } : null;
+  $("#gameHeading").textContent = mode === "daily" ? "Jogo do dia" : "Jogos por aderência";
+  $("#gameContest").textContent = `Concurso ${contest}`;
+  $("#gameControls").classList.toggle("daily-mode", mode === "daily");
+  $("#gameControls").classList.toggle("adherence-mode", mode === "ranked");
+  $("#savePlayed").disabled = true;
+  $("#copyGames").disabled = true;
+  $("#coverage").hidden = true;
+  $("#gameInsights").hidden = true;
+  $("#games").setAttribute("aria-busy", "true");
+  $("#games").textContent = "Conferindo a base para iniciar a análise…";
+  updateStrategyNote();
+  try {
+    await pendingCaixa?.catch(() => {});
+    if (generationRun !== run) return;
+    const outcome = await intelligence.rank({ draws: state.analysis.sorted, count, onProgress: (progress) => {
+      if (generationRun === run) $("#games").textContent = intelligence.progressText(progress);
+    } });
+    if (generationRun === run) adoptAdherence(mode, key, outcome);
+  } catch (error) {
+    if (error.name !== "AbortError" && generationRun === run) {
+      adoptAdherence(mode, key, { failed: true });
+      console.warn(error);
+    }
+  } finally {
+    if (generationRun === run) {
+      generationRun = undefined;
+      $("#games").removeAttribute("aria-busy");
     }
   }
-
-  for (let attempt = 0; games.length < count && attempt < count * 80; attempt += 1) {
-    const numbers = pickNumbers(state.analysis.pool, 15);
-    const key = gameKey(numbers);
-    if (!seen.has(key) && !playedKeys.has(key)) {
-      seen.add(key);
-      games.push({ numbers, score: scoreGame(numbers, state.analysis, strategy), base });
-    }
-  }
-
-  return games
-    .sort((a, b) => b.score - a.score)
-    .map((game, index) => ({ ...game, index: index + 1 }));
 }
 
 function finishGeneration() {
   const isDaily = Boolean(state.daily);
+  const ranked = $("#generationMode").value === "ranked";
   updateStrategyNote();
   $("#gameControls").classList.toggle("daily-mode", isDaily);
+  $("#gameControls").classList.toggle("adherence-mode", ranked);
   $("#generate").textContent = isDaily ? "Ver jogo do dia" : "Gerar e ver jogos";
-  $("#gameHeading").textContent = isDaily ? "Jogo do dia" : "Jogos sugeridos";
-  $("#gameContest").textContent = `Concurso ${nextContest()}`;
-  $("#savePlayed").disabled = !state.games.length || Boolean(state.daily?.registered);
-  $("#savePlayed").textContent = state.daily?.registered ? "Jogo registrado" : "Registrar jogo";
+  $("#gameHeading").textContent = isDaily ? "Jogo do dia" : ranked ? "Jogos por aderência" : "Jogos sugeridos";
+  const scheduled = state.data.next_draw?.contest === nextContest() ? state.data.next_draw.date : "";
+  $("#gameContest").textContent = `Concurso ${nextContest()}${scheduled ? ` · ${scheduled}` : ""}`;
+  $("#savePlayed").disabled = !state.games.length || Boolean(state.daily?.registered) || state.adherence?.closed === true;
+  $("#savePlayed").textContent = state.daily?.registered ? "Jogo registrado" : state.games.length > 1 ? `Registrar ${state.games.length} jogos` : "Registrar jogo";
   $("#copyGames").disabled = !state.games.length;
   $("#copyGames").textContent = isDaily ? "Copiar dezenas" : "Copiar jogos";
   const hasDailyGame = isDaily && state.games.length > 0;
   $("#gameInsights").hidden = !hasDailyGame;
   $("#jogo").classList.toggle("multiple-games", !hasDailyGame);
-  $("#dailyDetails").hidden = !isDaily;
-  $("#coverage").hidden = isDaily;
+  $("#dailyDetails").hidden = !hasDailyGame;
+  $("#coverage").hidden = isDaily || !state.games.length;
   $("#legacyBacktestNote").hidden = isDaily;
   $("#backtest").hidden = isDaily;
   $("#strategyBacktest").hidden = isDaily;
   $("#dailyBenchmark").hidden = !isDaily;
-  if (isDaily) {
-    renderDailyGame(state.daily);
-    renderDailyBenchmark();
-  } else {
-    renderGames();
-    renderCoverage();
-    renderBacktest();
-  }
+  $("#ticketRatingLegend").hidden = true;
+  renderRankedAdherence();
   renderHistory();
 }
 
 function updateStrategyNote() {
   const mode = $("#generationMode").value;
   const budget = Number($("#dailyBudget").value || 0);
-  const count = mode === "daily" ? 1 : Number($("#gameCount").value || 1);
-  const estimated = count * estimatedGameCost(mode === "daily" ? 15 : Number($("#gameSize").value || 15));
+  const count = mode === "ranked" ? Number($("#adherenceCount").value) : 1;
+  const estimated = count * estimatedGameCost(15);
   const budgetNote = budget > 0 && estimated > budget ? " · acima do limite diário" : "";
   $("#strategyNote").textContent = `Custo estimado de R$ ${estimated.toFixed(2).replace(".", ",")}${budgetNote}`;
 }
@@ -615,60 +592,57 @@ function renderRatingLegends() {
   });
 }
 
-function describeDailySelection(game) {
-  const registered = game.registered ? "O Diário já tem um jogo para este concurso. " : "";
-  if (!game.selection) return `${registered}Estas são as dezenas que você registrou.`;
-
-  const { checked, eligibleCount, forecastTop, strongestSignals } = game.selection;
-  const same = game.registered ? "Ele coincide com a sugestão atual. " : "";
-  const rule = `O filtro exige uma combinação inédita no seu Diário e nota mínima de ${MIN_DAILY_RATING}/100.`;
-  if (forecastTop) {
-    return `${registered}${same}As 15 dezenas mais bem colocadas no modelo em teste formaram um jogo que passou pelo filtro. ${rule}`;
-  }
-  const passed = eligibleCount === 1 ? "1 passou" : `${formatInteger.format(eligibleCount)} passaram`;
-  const method = game.forecastEnabled
-    ? "O app comparou trocas de uma dezena e outras combinações usando o modelo em teste."
-    : `O app comparou as frequências dos últimos ${game.shortDraws} e ${game.recentDraws} sorteios com o histórico, avaliou quais pares costumam sair juntos e favoreceu a repetição de dezenas próxima da média.${game.previousCount ? " Também deu preferência a dezenas menos usadas nos seus jogos recentes." : ""}`;
-  const strongest = strongestSignals.length
-    ? ` Nesta combinação, ${strongestSignals.map(formatNumber).join(", ")} se destacaram na análise das frequências.`
-    : "";
-  return `${registered}${same}${method} ${rule} De ${formatInteger.format(checked)} combinações avaliadas, ${passed} pelo filtro. Entre elas, esta teve a maior pontuação de seleção.${strongest}`;
-}
-
-function renderDailyGame(game) {
-  if (!game.numbers.length) {
-    $("#games").textContent = `A busca terminou sem encontrar um jogo novo com nota ${MIN_DAILY_RATING} ou maior.`;
+function renderRankedAdherence() {
+  const { result, record, notSaved, failed } = state.adherence;
+  $("#adherenceUniverse").innerHTML = result ? renderAdherenceCoverage(result) : "";
+  if (!state.games.length) {
+    $("#games").innerHTML = failed ? '<p>Não consegui concluir a análise.</p><button type="button" class="ghost" id="retryAdherence">Tentar novamente</button>'
+      : '<p>Sem jogo disponível. <a href="#estudos">Ver universo da Estratégia C</a></p>';
+    $("#retryAdherence")?.addEventListener("click", () => generateGames());
     return;
   }
-  const rating = ratingFor(game.numbers, game.contest);
+
+  const last = state.analysis.sorted[0];
+  const mark = (game) => `<span class="adherence-badge">${formatPoints.format(game.score)} / 100</span>`;
+  if (!state.daily) {
+    const cards = state.games.map((game) => `<article class="game">
+      <div class="game-title">Jogo ${game.index} ${mark(game)} ${copyNumbersButton(game.numbers, `Copiar jogo ${game.index}`)}</div>
+      <div class="numbers">${game.numbers.map((number) => `<span class="mini-ball">${formatNumber(number)}</span>`).join("")}</div>
+      <details class="game-explain"><summary>Ver pontuação</summary>${renderAdherenceCriteria(game, last)}</details>
+    </article>`);
+    $("#games").innerHTML = cards.slice(0, 5).join("") + (cards.length > 5
+      ? `<details class="ticket-legend"><summary>Mais ${cards.length - 5} jogos</summary>${cards.slice(5).join("")}</details>` : "");
+    renderCoverage();
+    $("#coverage").insertAdjacentHTML("beforeend", `<div class="portfolio-coverage">${renderAdherenceCoverage(result)}</div>`);
+    return;
+  }
+
+  const [game] = state.games;
+  const savedPrevious = record?.previousNumbers ? { numbers: record.previousNumbers } : last;
+  const preferred = game.criteria.filter(({ preferred }) => preferred).length;
   $("#games").innerHTML = `
     <div class="daily-numbers" aria-label="15 dezenas">${game.numbers.map((number) => `<span class="mini-ball">${formatNumber(number)}</span>`).join("")}</div>
-    <div>${ratingBadge(rating)}</div>
+    <div class="adherence-score">${mark(game)} <small>Aderência estatística · Soma ${game.indicators.sum}</small></div>
+    <small class="core-identity">${formatInteger.format(result.analyzed)} combinações analisadas</small>
   `;
-  $("#insightsHeading").textContent = game.registered ? "Leitura do jogo registrado" : "Leitura da sugestão";
+  $("#insightsHeading").textContent = "Por que este jogo?";
   $("#dailyInsights").innerHTML = `
-    <p class="helper"><strong>${game.registered && !game.selection ? "Por que este jogo aparece?" : "Por que estas dezenas?"}</strong> ${describeDailySelection(game)}</p>
-    <dl class="insights-list">
-      <div><dt>Em comum com o último sorteio</dt><dd>${game.drawnRepeat} dezenas</dd></div>
-      <div><dt>Média histórica entre sorteios consecutivos</dt><dd>${formatPoints.format(game.averageRepeat)} dezenas</dd></div>
-      ${game.previousCount
-        ? `<div><dt>Em comum com seu último jogo</dt><dd>${game.playedRepeat} dezenas</dd></div>`
-        : ""}
-    </dl>
-    <p class="helper">Em um sorteio justo, cada combinação de 15 dezenas tem a mesma probabilidade.</p>
-    <details><summary>Como a nota foi calculada</summary>${ratingBreakdown(rating)}</details>
-    ${game.previousCount ? "" : '<p class="helper">Registre o jogo que fizer para personalizar as próximas sugestões.</p>'}
+    <p class="helper">Maior aderência na faixa de soma. <strong class="criterion-match">✓ ${preferred} critérios em faixas prioritárias</strong></p>
+    <details><summary>Pontuação por critério</summary>${renderAdherenceCriteria(game, savedPrevious)}
+      <p class="helper">Ajuste por coocorrência de ${formatPoints.format(game.correlationAdjustment)} pts. O mesmo perfil apareceu em ${formatPercent.format(game.jointFrequency)} das combinações do Núcleo C.
+        ${game.historicalJointFrequency === null ? "" : `No histórico, apareceu em ${formatPercent.format(game.historicalJointFrequency)} dos concursos comparáveis.`}</p>
+    </details>
+    <p class="helper">${record ? `Versão ${record.version} · Semente ${record.seed} · ${record.source === "publicado" ? "Publicada" : "Salva"} em ${formatUpdatedAt(record.savedAt)}.`
+      : ({ prazo: "Prévia gerada após o limite para registro antecipado.", agenda: "Prévia enquanto aguardamos a data oficial do concurso." }[notSaved]
+        ?? (notSaved ? "O aparelho não conseguiu salvar esta sugestão." : ""))}</p>
+    <p class="subtle-rule">O score mede aderência. Uma combinação específica conserva a mesma chance teórica de 15 acertos.</p>
   `;
-  $("#dailyFrequencies").innerHTML = `
-    <p class="helper">Compare a frequência das 15 dezenas nos sorteios recentes e no histórico.</p>
-    <table class="comparison-table">
-      <thead><tr><th scope="col">Dezena</th><th scope="col">Últimos ${game.shortDraws}</th><th scope="col">Últimos ${game.recentDraws}</th><th scope="col">Histórico (${game.historicalDraws})</th></tr></thead>
-      <tbody>${game.frequencies.map(({ number, short, recent, full }) => `
-        <tr><th scope="row">${formatNumber(number)}</th><td>${formatPercent.format(short)}</td>
-          <td>${formatPercent.format(recent)}</td><td>${formatPercent.format(full)}</td></tr>
-      `).join("")}</tbody>
-    </table>
-  `;
+  const recent = state.analysis.sorted.slice(0, 100);
+  $("#dailyFrequencies").innerHTML = `<table class="comparison-table"><thead><tr><th>Dezena</th><th>Últimos ${recent.length}</th><th>Histórico</th></tr></thead><tbody>
+    ${game.numbers.map((number) => `<tr><th scope="row">${formatNumber(number)}</th>
+      <td>${formatPercent.format(recent.filter((draw) => draw.numbers.includes(number)).length / recent.length)}</td>
+      <td>${formatPercent.format(state.analysis.rankByNumber[number].percentage)}</td></tr>`).join("")}
+  </tbody></table>`;
 }
 
 function renderDailyBenchmark() {
@@ -1046,14 +1020,16 @@ function renderHistoricalSimulation(diary) {
 }
 
 function diaryEntry(numbers, targetContest, mode, strategy, score = null) {
+  const cents = historicalBetCostCents(targetContest) ?? SIMPLE_GAME_CENTS;
   return {
     key: gameKey(numbers), numbers, targetContest, mode, strategy, score,
-    cost: estimatedGameCost(numbers.length), createdAt: new Date().toISOString(),
+    cost: combinationCount(numbers.length, DRAW_SIZE) * cents / 100, createdAt: new Date().toISOString(),
   };
 }
 
 function renderDiaryChange() {
   refreshDiaryReport();
+  void intelligence.refreshDashboard();
   if (!state.analysis) return;
   if (state.daily) generateGames();
   else renderHistory();
@@ -1072,9 +1048,9 @@ function storeDiaryEntries(additions) {
 }
 
 function savePlayedGames() {
-  if (!state.games.length || state.daily?.registered) return;
+  if (!state.games.length || state.daily?.registered || state.adherence?.closed) return;
   const mode = $("#generationMode").value;
-  const strategy = state.daily ? "daily" : $("#strategy").value;
+  const strategy = "adherence";
   const contest = nextContest();
   const entries = state.games.map(({ numbers, score }) => diaryEntry(numbers, contest, mode, strategy, score));
   try {
@@ -1143,7 +1119,9 @@ function renderHistory() {
 
   $("#history").innerHTML = entries.slice(0, state.historyLimit).map((entry) => {
     const hits = entryHits(entry, byContest);
-    const rating = ratingFor(entry.numbers, entry.targetContest);
+    const rating = entry.strategy === "adherence" && Number.isFinite(entry.score)
+      ? `<span class="adherence-badge" title="Aderência registrada ao salvar o jogo">${formatPoints.format(entry.score)} / 100</span>`
+      : ratingBadge(ratingFor(entry.numbers, entry.targetContest));
     return `
       <article class="history-item">
         <div>
@@ -1152,7 +1130,7 @@ function renderHistory() {
         </div>
         <div class="numbers">${entry.numbers.map((number) => `<span class="mini-ball">${formatNumber(number)}</span>`).join("")}</div>
         <div class="history-actions">
-          ${ratingBadge(rating)}
+          ${rating}
           <div class="history-result">${hits === null ? "Aguardando resultado" : `${hits} acertos`}</div>
           ${copyNumbersButton(entry.numbers, `Copiar jogo do concurso ${entry.targetContest}`)}
           <button class="ghost danger" type="button" data-delete-game="${diaryEntryKey(entry)}"
@@ -1171,6 +1149,7 @@ function entryHits(entry, byContest) {
 function diaryModeLabel(mode) {
   return {
     daily: "Jogo do dia",
+    ranked: "Ranking de aderência",
     manual: "Registro manual",
     diversified: "Diversificar jogos",
     closure20: "Base 20",
@@ -1438,7 +1417,7 @@ function setupPwa() {
 
 function refreshAnalysis() {
   if (!state.data) return;
-  state.analysis = analyze(state.data.results, Number($("#recentWindow").value));
+  state.analysis = analyze(state.data.results, 120);
   const contest = nextContest();
   const manualContest = $("#manualContest");
   if (!manualContest.value || (manualContest.valueAsNumber === state.manualDefaultContest && !$("#manualNumbers").value)) {
@@ -1450,10 +1429,12 @@ function refreshAnalysis() {
   renderRanking();
   renderPairs();
   generateGames();
+  if (generationRun) renderHistory();
   renderForecastAudit();
   renderContestComparison();
   refreshHistoricalSimulation();
   refreshDiaryReport();
+  void intelligence.refreshDashboard();
 }
 
 async function init() {
@@ -1487,14 +1468,12 @@ function refreshResults() {
 }
 
 $("#generate").addEventListener("click", () => {
-  if ($("#generationMode").value !== "daily") generateGames();
+  if ($("#generationMode").value === "ranked" || state.adherence?.failed) generateGames({ requestNew: true });
+  else refreshResults();
   window.location.hash = "jogo";
 });
-$("#recentWindow").addEventListener("change", refreshAnalysis);
-$("#strategy").addEventListener("change", generateGames);
-$("#gameSize").addEventListener("change", generateGames);
 $("#generationMode").addEventListener("change", generateGames);
-$("#lastRepeatRange").addEventListener("change", generateGames);
+$("#adherenceCount").addEventListener("change", generateGames);
 $("#dailyBudget").addEventListener("change", (event) => {
   updateStrategyNote();
   $("#chanceBudget").value = event.currentTarget.value;
@@ -1550,6 +1529,11 @@ window.addEventListener("hashchange", () => renderScreen(true));
 const refreshDiaryReport = createDiaryReport({
   getDraws: () => state.analysis?.sorted ?? [],
   onDiaryChanged: renderDiaryChange,
+  notify: showToast,
+});
+const intelligence = createAdherenceUI({
+  getData: () => state.data,
+  getEntries: getPlayedGames,
   notify: showToast,
 });
 installFieldActions({ onClear: clearSearchField, notify: showToast });

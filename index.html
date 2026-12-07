@@ -10,7 +10,7 @@
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" href="assets/icon.svg?v=10" type="image/svg+xml">
     <link rel="apple-touch-icon" href="assets/icon-192.png?v=10">
-    <link rel="stylesheet" href="styles.css?v=21">
+    <link rel="stylesheet" href="styles.css?v=22">
   </head>
   <body>
     <a class="skip-link" href="#conteudo">Ir para o conteúdo</a>
@@ -38,6 +38,7 @@
             <div class="ticket-head">
               <p id="gameContest" class="contest-chip" aria-live="polite">Carregando concurso…</p>
               <h1 id="gameHeading" tabindex="-1">Jogo do dia</h1>
+              <p class="core-identity">Núcleo Estatístico — C · Soma 190 a 200</p>
             </div>
             <div id="coverage" class="coverage" hidden></div>
             <div id="games" class="games" aria-live="polite"></div>
@@ -46,7 +47,7 @@
               <button class="ghost" id="copyGames" disabled>Copiar dezenas</button>
               <button class="ghost" id="retryLoading" hidden>Tentar novamente</button>
             </div>
-            <details class="ticket-legend">
+            <details class="ticket-legend" id="ticketRatingLegend">
               <summary>Legenda das notas</summary>
               <div data-rating-legend></div>
             </details>
@@ -61,6 +62,16 @@
             <p class="subtle-rule" id="fairChance">Uma aposta simples tem 1 chance em 3.268.760 de fazer 15 pontos.</p>
           </aside>
         </div>
+        <section class="panel intelligence-overview" aria-labelledby="intelligenceOverviewHeading">
+          <div class="section-heading">
+            <h2 id="intelligenceOverviewHeading">Último resultado e desempenho</h2>
+            <a href="#estudos" class="text-action">Estudos e critérios</a>
+          </div>
+          <p class="helper" id="latestOfficialDraw">Carregando o último concurso…</p>
+          <p class="last-result-numbers" id="latestOfficialNumbers"></p>
+          <p class="helper" id="latestOfficialUpdate"></p>
+          <div class="metrics" id="intelligenceDashboard"></div>
+        </section>
         <details class="panel chance-panel">
           <summary>Calculadora de 15 acertos</summary>
           <p class="helper">Veja quantas combinações seu orçamento cobre e a chance de acertar as 15 dezenas.</p>
@@ -87,6 +98,55 @@
               <tbody id="chanceFormats"></tbody>
             </table>
           </details>
+        </details>
+      </section>
+
+      <section class="screen" id="estudos" data-screen aria-labelledby="studiesHeading" hidden>
+        <div class="screen-heading section-heading">
+          <h1 id="studiesHeading" tabindex="-1">Estudos e critérios</h1>
+          <a href="#jogo" class="text-action">Voltar ao jogo</a>
+        </div>
+        <section class="panel" aria-labelledby="backtestStudyHeading">
+          <h2 id="backtestStudyHeading">Validação histórica</h2>
+          <p class="helper">As estratégias usam apenas concursos anteriores a cada aposta simulada. A referência aleatória tem a mesma quantidade de jogos e o mesmo custo por concurso.</p>
+          <form class="manual-form" id="studyForm">
+            <label>Janela de teste
+              <select id="studyWindow">
+                <option value="50">50 concursos</option><option value="100">100 concursos</option>
+                <option value="200">200 concursos</option><option value="500">500 concursos</option>
+                <option value="1000">1.000 concursos</option><option value="full" selected>Histórico disponível</option>
+              </select>
+            </label>
+            <label>Jogos por concurso
+              <select id="studyGameCount">
+                <option value="1">1 jogo</option><option value="3">3 jogos</option><option value="5">5 jogos</option>
+                <option value="10">10 jogos</option><option value="20">20 jogos</option><option value="50">50 jogos</option>
+              </select>
+            </label>
+            <div class="button-row study-actions">
+              <button class="primary" id="runStudy" type="submit">Rodar simulação</button>
+              <button class="ghost" id="studyCancel" type="button" hidden>Cancelar</button>
+            </div>
+          </form>
+          <p class="helper" id="studyStatus" role="status"></p>
+          <label id="studyArchiveLabel" hidden>Estudo salvo<select id="studyArchive"></select></label>
+          <div id="studyResults" class="study-results"></div>
+        </section>
+        <details class="panel" id="adherenceSettingsDetails">
+          <summary>Universo, somas e pesos da Estratégia C</summary>
+          <p class="helper">O ranking usa exclusivamente apostas simples de 15 dezenas distintas com soma de 190 a 200. Os demais indicadores contribuem para a pontuação.</p>
+          <div id="adherenceWeights"></div>
+          <div class="adherence-universe" id="adherenceUniverse"></div>
+        </details>
+        <details class="panel" id="adherenceIndicatorDetails">
+          <summary>Indicadores de toda a base</summary>
+          <div id="adherenceDiagnostics"></div>
+        </details>
+        <details class="panel">
+          <summary>Histórico de recomendações</summary>
+          <p class="helper">A conferência usa a sugestão original salva antes da janela do sorteio. Apostas feitas ficam no Diário.</p>
+          <p class="helper" id="recommendationHistoryStatus"></p>
+          <div id="recommendationHistory"></div>
         </details>
       </section>
 
@@ -423,7 +483,7 @@
       <section class="screen" id="ajustes" data-screen aria-labelledby="settingsHeading" hidden>
         <div class="screen-heading">
           <h1 id="settingsHeading" tabindex="-1">Ajustes</h1>
-          <p class="helper">Escolha o modo de geração e a janela exibida no ranking.</p>
+          <p class="helper">Núcleo Estatístico — C · 15 dezenas com soma entre 190 e 200.</p>
         </div>
         <section class="panel controls daily-mode" id="gameControls" aria-labelledby="controlsHeading">
           <h2 id="controlsHeading">Configuração dos jogos</h2>
@@ -431,8 +491,7 @@
             <label>Modo
               <select id="generationMode">
                 <option value="daily">1 jogo do dia</option>
-                <option value="diversified">Diversificar jogos</option>
-                <option value="closure20">Base 20 amarrada</option>
+                <option value="ranked">Vários jogos por aderência</option>
               </select>
             </label>
             <div class="field-group">
@@ -441,43 +500,10 @@
                 <input id="dailyBudget" type="number" min="0" step="0.50" value="3.50">
               </div>
             </div>
-            <div class="field-group">
-              <label for="recentWindow">Janela do ranking em concursos</label>
-              <div class="field-with-actions" data-field-tools="copy" data-field-label="janela do ranking">
-                <input id="recentWindow" type="number" min="10" max="500" value="120">
-              </div>
-            </div>
-            <div class="field-group multiple-mode">
-              <label for="gameCount">Quantidade</label>
-              <div class="field-with-actions" data-field-tools="copy" data-field-label="quantidade de jogos">
-                <input id="gameCount" type="number" min="1" max="100" value="4">
-              </div>
-            </div>
-            <label class="multiple-mode">Dezenas por jogo
-              <select id="gameSize">
-                <option value="15">15 dezenas</option>
-                <option value="16">16 dezenas</option>
-                <option value="17">17 dezenas</option>
-                <option value="18">18 dezenas</option>
-                <option value="19">19 dezenas</option>
-                <option value="20">20 dezenas</option>
-              </select>
-            </label>
-            <label class="multiple-mode">Perfil
-              <select id="strategy">
-                <option value="balanced">Equilibrado</option>
-                <option value="hot">Mais sorteados</option>
-                <option value="overdue">Mais atrasados</option>
-                <option value="mixed">Misto agressivo</option>
-              </select>
-            </label>
-            <label class="multiple-mode">Dezenas repetidas do último sorteio
-              <select id="lastRepeatRange">
-                <option value="auto">Automático</option>
-                <option value="6-8">6 a 8</option>
-                <option value="7-10">7 a 10</option>
-                <option value="8-11">8 a 11</option>
-                <option value="0-15">Livre</option>
+            <label class="ranked-only">Quantidade por aderência
+              <select id="adherenceCount">
+                <option value="3">3 jogos</option><option value="5">5 jogos</option><option value="10">10 jogos</option>
+                <option value="20">20 jogos</option><option value="50">50 jogos</option>
               </select>
             </label>
           </div>
@@ -545,7 +571,7 @@
     </dialog>
     <div class="toast" id="toast" role="status" hidden></div>
     <script type="module">
-      import("./app.js?v=21").catch((error) => {
+      import("./app.js?v=22").catch((error) => {
         console.error(error);
         document.querySelector("#status").textContent = "Falha ao abrir";
         document.querySelector("#gameContest").textContent = "Não consegui abrir o jogo";

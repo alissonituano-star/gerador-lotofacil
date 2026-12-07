@@ -30,23 +30,33 @@ jobs:
 
       - name: Atualizar resultados
         continue-on-error: true
-        run: npm run update
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run update
+
+      - name: Registrar sugestão da Estratégia C
+        run: node scripts/update-recommendation.mjs
 
       - name: Salvar base atualizada
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/lotofacil.json
+          git add data/lotofacil.json data/recommendations.json
           git diff --cached --quiet || git commit -m "Atualiza resultados da Lotofacil"
           git push
 
       - name: Preparar Pages
         uses: actions/configure-pages@v5
 
+      - name: Separar arquivos da publicação
+        run: |
+          mkdir -p "$RUNNER_TEMP/lotofacil-site"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/lotofacil-site"
+
       - name: Enviar arquivos estaticos
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: ${{ runner.temp }}/lotofacil-site
 
   publicar:
     needs: atualizar-dados

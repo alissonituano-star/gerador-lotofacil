@@ -69,8 +69,8 @@ export function decodeDiary(text) {
     }
 
     const numbers = [...entry.numbers].sort((a, b) => a - b);
-    const modes = ["daily", "manual", "diversified", "closure20"];
-    const strategies = ["daily", "manual", "balanced", "hot", "overdue", "mixed"];
+    const modes = ["daily", "ranked", "manual", "diversified", "closure20"];
+    const strategies = ["adherence", "daily", "manual", "balanced", "hot", "overdue", "mixed"];
     return {
       key: gameKey(numbers), numbers, targetContest: entry.targetContest,
       createdAt: new Date(entry.createdAt).toISOString(),

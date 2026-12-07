@@ -3,8 +3,8 @@ import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PAIRING_PUBLIC_KEY, VAPID_PUBLIC_KEY, VAPID_SUBJECT } from "../notification-config.js";
+import { CAIXA_LOTOFACIL } from "../contest-payout.js";
 
-const CAIXA_URL = "https://servicebus2.caixa.gov.br/portaldeloterias/api/lotofacil";
 const localTime = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
   hour: "2-digit", hourCycle: "h23",
@@ -82,7 +82,7 @@ async function prepare() {
   const test = process.env.LOTTERY_PUSH_TEST === "1";
   let payload = { type: "test" };
   if (!test) {
-    const response = await fetch(CAIXA_URL, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(12_000) });
+    const response = await fetch(CAIXA_LOTOFACIL, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(12_000) });
     if (!response.ok) throw new Error("Official draw unavailable");
     payload = currentDraw(await response.json());
     if (!payload) {
